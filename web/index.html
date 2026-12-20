@@ -1209,8 +1209,24 @@ function openModal(html){
   modalOpenedAt = Date.now();
   document.getElementById('modal-root').innerHTML = '<div class="modal-mask" id="modal-mask">' + html + '</div>';
 }
+/* 弹窗里点到空白/标题区域时也自动聚焦标题输入框（避免“点了没光标”） */
+function bindModalFocus(el){
+  var root = document.getElementById('modal-root');
+  if (!root) return;
+  root.__focusEl = el;
+  if (root.__focusBound) return;
+  root.__focusBound = true;
+  root.addEventListener('mousedown', function(e){
+    var t = e.target, fe = root.__focusEl;
+    if (!fe || !t || !t.closest || !t.closest('.modal')) return;
+    if (t.closest('input,textarea,select,button,a,label,[contenteditable]')) return;
+    e.preventDefault();
+    try { fe.focus(); } catch (x) {}
+  });
+}
 function closeModal(){
   document.getElementById('modal-root').innerHTML = '';
+  document.getElementById('modal-root').__focusEl = null;
   modalCtx = null;
 }
 
@@ -2345,7 +2361,10 @@ function openTaskModal(id, preset){
   var modal = document.getElementById('modal-root');
   function q(sel){ return modal.querySelector(sel); }
   var titleEl = q('#f-title');
-  setTimeout(function(){ try { titleEl.focus(); if (titleEl.value) titleEl.setSelectionRange(titleEl.value.length, titleEl.value.length); } catch (e) {} }, 30);
+  bindModalFocus(titleEl);
+  var focusTitle = function(){ try { titleEl.focus(); if (titleEl.value) titleEl.setSelectionRange(titleEl.value.length, titleEl.value.length); } catch (e) {} };
+  setTimeout(focusTitle, 30);
+  setTimeout(function(){ if (!document.activeElement || document.activeElement === document.body) focusTitle(); }, 260);
 
   /* 优先级 */
   q('#f-prio').addEventListener('click', function(e){
@@ -2414,6 +2433,7 @@ function openTaskModal(id, preset){
     renderTagPills();
   }
   tagInput.addEventListener('keydown', function(e){
+    if (e.isComposing || e.keyCode === 229) return; /* 输入法组词中不抢回车/逗号 */
     if (e.key === 'Enter' || e.key === ',' || e.key === '，') { e.preventDefault(); addTag(tagInput.value); }
     else if (e.key === 'Backspace' && !tagInput.value && modalCtx.tags.length) { modalCtx.tags.pop(); renderTagPills(); }
   });
@@ -2423,6 +2443,9 @@ function openTaskModal(id, preset){
     tagInput.focus();
   });
   /* 提交 */
+  q('#task-form').addEventListener('keydown', function(e){
+    if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229) && e.target && e.target.tagName === 'INPUT') e.preventDefault();
+  });
   q('#task-form').addEventListener('submit', function(e){
     e.preventDefault();
     var title = titleEl.value.trim();
@@ -3011,7 +3034,10 @@ function openEventModal(id, presetDate, presetStart, presetEnd){
   var modal = document.getElementById('modal-root');
   function q(sel){ return modal.querySelector(sel); }
   var titleEl = q('#e-title');
-  setTimeout(function(){ titleEl.focus(); }, 30);
+  bindModalFocus(titleEl);
+  var focusTitle = function(){ try { titleEl.focus(); } catch (e) {} };
+  setTimeout(focusTitle, 30);
+  setTimeout(function(){ if (!document.activeElement || document.activeElement === document.body) focusTitle(); }, 260);
 
   q('#e-cats').addEventListener('click', function(e){
     var b = e.target.closest('[data-cat]'); if (!b) return;
@@ -3022,6 +3048,9 @@ function openEventModal(id, presetDate, presetStart, presetEnd){
   var allDayEl = q('#e-allday');
   allDayEl.addEventListener('change', function(){
     q('#e-time-wrap').style.display = allDayEl.checked ? 'none' : 'inline-flex';
+  });
+  q('#event-form').addEventListener('keydown', function(e){
+    if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229) && e.target && e.target.tagName === 'INPUT') e.preventDefault();
   });
   q('#event-form').addEventListener('submit', function(e){
     e.preventDefault();

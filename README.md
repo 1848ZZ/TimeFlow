@@ -12,8 +12,8 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `TimeFlow-Setup-1.0.0.exe` | **安装版（推荐）**：双击安装，自动创建桌面和开始菜单快捷方式；可在 Windows「设置 → 应用」里卸载。默认装在 `%LOCALAPPDATA%\Programs\TimeFlow`，不需要管理员权限。 |
-| `TimeFlow-Portable-1.0.0.exe` | **便携版**：免安装，双击即用；首次启动自解压约 5～10 秒。可拷到 U 盘或其他电脑。 |
+| `TimeFlow-Setup-1.0.1.exe` | **安装版（推荐）**：双击安装，自动创建桌面和开始菜单快捷方式；可在 Windows「设置 → 应用」里卸载。默认装在 `%LOCALAPPDATA%\Programs\TimeFlow`，不需要管理员权限。 |
+| `TimeFlow-Portable-1.0.1.exe` | **便携版**：免安装，双击即用；首次启动自解压约 5～10 秒。可拷到 U 盘或其他电脑。 |
 
 > 安装包未购买商业代码签名证书，Windows 首次运行可能提示「Windows 已保护你的电脑」，点「更多信息 → 仍要运行」即可。
 
@@ -90,6 +90,11 @@ ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-
 - 系统通知需要首次使用时授权；通过 `file://` 直接打开网页版时部分浏览器会禁用通知，建议用 `启动TimeFlow.bat` 或桌面版。
 - 无账号体系与云同步，多设备之间通过 JSON 导入 / 导出迁移。
 - 触屏设备不支持日历的 HTML5 拖拽改期。
+
+## 更新记录
+
+- **1.0.1**（2026-12-20）：弹窗里点到空白/标题区域也会自动聚焦标题输入框（避免「点了没光标」）；弹窗打开后焦点多一次兜底；中文输入法组词时按回车不再误触发提交或误加标签；网页版 Service Worker 改为网络优先，避免更新后仍用旧缓存。
+- **1.0.0**（2026-12-20）：首个版本（网页/PWA + Windows 桌面版）。
 
 ## License
 

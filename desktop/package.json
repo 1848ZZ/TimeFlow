@@ -1,7 +1,7 @@
 {
   "name": "timeflow-desktop",
   "productName": "TimeFlow",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "TimeFlow · 个人时间管理（日程 + 工作任务 + 专注 + 统计）",
   "main": "main.js",
   "author": "TimeFlow",
@@ -32,8 +32,18 @@
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        { "target": "nsis", "arch": ["x64"] },
-        { "target": "portable", "arch": ["x64"] }
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
@@ -43,7 +53,9 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "TimeFlow",
-      "installerLanguages": ["zh_CN"],
+      "installerLanguages": [
+        "zh_CN"
+      ],
       "language": "2052",
       "unicode": true,
       "runAfterFinish": true,

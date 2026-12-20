@@ -2,7 +2,7 @@ TimeFlow · 个人时间管理 V2 使用说明
 ====================================
 
 【桌面版】想要像普通软件一样安装/发送给同事，请用同级的「TimeFlow桌面版」文件夹：
-  TimeFlow-Setup-1.0.0.exe（安装版）或 TimeFlow-Portable-1.0.0.exe（便携版），
+  TimeFlow-Setup-1.0.1.exe（安装版）或 TimeFlow-Portable-1.0.1.exe（便携版），
   详见其中的《使用说明.txt》。下面是网页/PWA 版的说明。
 
 一、怎么打开
