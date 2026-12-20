@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'none'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="theme-color" content="#3b6ef6">
 <title>TimeFlow · 个人时间管理</title>
 <link rel="icon" type="image/png" href="icon-192.png">
@@ -387,6 +388,7 @@ input,select,textarea{outline:none}
 .up{color:var(--green);font-weight:600}
 .down{color:var(--red);font-weight:600}
 .stats-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-bottom:16px}
+.stats-grid>.chart-card:last-child:nth-child(odd){grid-column:1/-1}
 @media (max-width:1080px){.stats-grid{grid-template-columns:1fr}}
 .chart-card{padding-bottom:14px;min-width:0}
 .chart{padding:4px 18px 0;display:flex;align-items:flex-end}
@@ -398,12 +400,6 @@ input,select,textarea{outline:none}
 .c-col.today .c-label{color:var(--primary);font-weight:600}
 .c-col.future{opacity:.4}
 .c-col.future .c-track{border-bottom-style:dashed}
-.pbar-row{display:flex;align-items:center;gap:10px;padding:7px 18px}
-.pbar-label{width:104px;font-size:12.5px;display:flex;align-items:center;gap:6px;flex:none;color:var(--text-2)}
-.pbar-label i{width:7px;height:7px;border-radius:50%;flex:none}
-.pbar-track{flex:1;height:9px;background:var(--track);border-radius:6px;overflow:hidden}
-.pbar-fill{height:100%;border-radius:6px;transition:width .4s}
-.pbar-num{width:26px;text-align:right;font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .insights{padding:2px 18px 8px;display:flex;flex-direction:column;gap:10px}
 .insight{display:flex;gap:9px;font-size:13px;line-height:1.6;color:var(--text-2)}
 .insight i{width:6px;height:6px;border-radius:50%;background:var(--primary);margin-top:8px;flex:none}
@@ -610,8 +606,6 @@ input,select,textarea{outline:none}
   .stats-grid{gap:12px}
   .chart{padding:4px 12px 0}
   .c-bar{width:18px}
-  .pbar-row{padding:7px 14px;gap:8px}
-  .pbar-label{width:92px;font-size:12px}
   .insights{padding:2px 14px 8px}
   .review-item{padding:9px 14px}
   .focus-card{padding:18px 12px 22px}
@@ -639,6 +633,24 @@ input,select,textarea{outline:none}
   .page-actions .btn{padding:0 11px;font-size:13px}
   .cal-range em{display:none}
 }
+
+/* ---------- 命令面板（Ctrl+K） ---------- */
+.cmd-mask{position:fixed;inset:0;background:var(--mask);z-index:1200;display:flex;align-items:flex-start;justify-content:center;padding:9vh 16px 16px}
+.cmd-box{width:100%;max-width:600px;background:var(--panel);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-pop);overflow:hidden;display:flex;flex-direction:column;max-height:72vh}
+.cmd-input-row{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--border);color:var(--text-3)}
+.cmd-input-row input{flex:1;border:0;outline:0;background:transparent;font-size:15px;color:var(--text);font-family:inherit}
+.cmd-list{overflow:auto;padding:6px}
+.cmd-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;cursor:pointer;font-size:13.5px;color:var(--text)}
+.cmd-item:hover{background:var(--hover)}
+.cmd-item.active{background:var(--primary-soft);color:var(--primary-strong)}
+.cmd-item .cmd-ic{flex:none;display:flex;color:var(--text-3)}
+.cmd-item.active .cmd-ic{color:var(--primary-strong)}
+.cmd-item .cmd-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmd-item .cmd-d{flex:none;font-size:11.5px;color:var(--text-3)}
+.cmd-empty{padding:22px 14px;color:var(--text-3);font-size:13px;text-align:center}
+.cmd-foot{display:flex;gap:14px;padding:8px 14px;border-top:1px solid var(--border);font-size:11px;color:var(--text-3)}
+.cmd-foot kbd{font-family:inherit;font-size:11px;padding:1px 5px;border:1px solid var(--border-strong);border-radius:5px;background:var(--panel-2)}
+.input.shake{animation:shake .35s}
 </style>
 </head>
 <body>
@@ -659,6 +671,7 @@ input,select,textarea{outline:none}
 <nav class="tabbar" id="tabbar"></nav>
 <div class="rem-root" id="rem-root"></div>
 <div id="modal-root"></div>
+<div id="cmd-root"></div>
 <div class="toasts" id="toast-root"></div>
 <script>
 /* ============================================================
@@ -969,6 +982,7 @@ function normalizeState(raw){
   (raw.sessions || []).forEach(function(s){ var n = normalizeSession(s); if (n && !seen['s' + n.id]) { seen['s' + n.id] = 1; sessions.push(n); } });
   var st = {
     version: 2,
+    schemaVersion: 2,
     lists: normalizeLists(raw.lists),
     tasks: tasks, events: events, sessions: sessions,
     settings: normalizeSettings(raw.settings),
@@ -1006,17 +1020,89 @@ function normalizeState(raw){
   return st;
 }
 
-/* ---------- 存储 ---------- */
-function save(){
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* 忽略配额/隐私模式异常 */ }
+/* ---------- 存储：localStorage 兼容镜像 + IndexedDB 主存储 ---------- */
+var META_KEY = 'timeflow_v2_meta';
+var IDB_NAME = 'timeflow';
+var IDB_VER = 1;
+var SAVE_REV = 0;          /* 单调递增的保存版本号，用于比较 LS 与 IDB 谁更新 */
+var LOAD_SOURCE = 'seed';  /* 'ls' | 'legacy' | 'seed' */
+var HYDRATED = false;      /* IndexedDB 水合完成前不写 IDB，避免旧状态覆盖新镜像 */
+var STORAGE_DEGRADED = false;
+var CAP_WARNED = false;
+var snapInfo = null;       /* { ts, reason, size, count } 最近快照信息 */
+
+function idbOpen(){
+  return new Promise(function(resolve, reject){
+    if (!window.indexedDB) return reject(new Error('no-idb'));
+    var req;
+    try { req = indexedDB.open(IDB_NAME, IDB_VER); } catch (e) { return reject(e); }
+    req.onupgradeneeded = function(){
+      var db = req.result;
+      if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+      if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: 'ts' });
+    };
+    req.onsuccess = function(){ resolve(req.result); };
+    req.onerror = function(){ reject(req.error || new Error('idb-open')); };
+    req.onblocked = function(){ reject(new Error('idb-blocked')); };
+  });
 }
+function idbReq(mode, storeName, fn){
+  return idbOpen().then(function(db){
+    return new Promise(function(resolve, reject){
+      var tx, r;
+      try { tx = db.transaction(storeName, mode); r = fn(tx.objectStore(storeName)); } catch (e) { reject(e); return; }
+      tx.oncomplete = function(){ resolve(r && ('result' in r) ? r.result : undefined); };
+      tx.onerror = function(){ reject(tx.error || new Error('idb-tx')); };
+      tx.onabort = function(){ reject(tx.error || new Error('idb-abort')); };
+    });
+  });
+}
+function idbSet(key, val){ return idbReq('readwrite', 'kv', function(s){ return s.put(val, key); }).catch(function(){}); }
+function idbGet(key){ return idbReq('readonly', 'kv', function(s){ return s.get(key); }).catch(function(){ return null; }); }
+function idbAddSnap(rec){ return idbReq('readwrite', 'snapshots', function(s){ return s.put(rec); }).catch(function(){}); }
+function idbAllSnaps(){
+  return idbReq('readonly', 'snapshots', function(s){ return s.getAll ? s.getAll() : null; })
+    .then(function(a){ return (a || []).sort(function(x, y){ return y.ts - x.ts; }); })
+    .catch(function(){ return []; });
+}
+function idbDelSnap(ts){ return idbReq('readwrite', 'snapshots', function(s){ return s.delete(ts); }).catch(function(){}); }
+
+function save(){
+  if (!state) return;
+  var json;
+  try { json = JSON.stringify(state); } catch (e) { return; }
+  SAVE_REV++;
+  var ts = Date.now();
+  if (json.length > 4000000 && !CAP_WARNED) {
+    CAP_WARNED = true;
+    setTimeout(function(){ toast('本地数据已超过 4MB，接近浏览器存储上限；建议导出备份（桌面版会自动落盘快照）'); }, 0);
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, json);
+    localStorage.setItem(META_KEY, JSON.stringify({ rev: SAVE_REV, ts: ts }));
+    STORAGE_DEGRADED = false;
+  } catch (e) {
+    if (!STORAGE_DEGRADED) {
+      STORAGE_DEGRADED = true;
+      setTimeout(function(){ toast('浏览器本地存储写入失败（可能已满），已自动改存 IndexedDB'); }, 0);
+    }
+  }
+  if (HYDRATED) idbSet('state', { rev: SAVE_REV, ts: ts, json: json });
+  if (typeof window.__tfAfterSave === 'function') { try { window.__tfAfterSave(json); } catch (e2) {} }
+}
+
 function load(){
+  LOAD_SOURCE = 'seed';
+  try {
+    var meta = JSON.parse(localStorage.getItem(META_KEY) || 'null');
+    if (meta && isFinite(meta.rev)) SAVE_REV = Number(meta.rev) || 0;
+  } catch (e0) {}
   /* 1) 优先读取 v2 */
   try {
     var raw2 = localStorage.getItem(STORAGE_KEY);
     if (raw2) {
       var s2 = normalizeState(JSON.parse(raw2));
-      if (s2) { state = s2; return; }
+      if (s2) { state = s2; LOAD_SOURCE = 'ls'; return; }
     }
   } catch (e) { /* 损坏则继续尝试迁移 */ }
   /* 2) 自动迁移 v1（timeflow_proto_v1），迁移后保留旧键不删除 */
@@ -1024,17 +1110,78 @@ function load(){
     var raw1 = localStorage.getItem(LEGACY_KEY);
     if (raw1) {
       var s1 = normalizeState(JSON.parse(raw1));
-      if (s1) {
-        state = s1;
-        save();
-        window.__migratedFromV1 = true;
-        return;
-      }
+      if (s1) { state = s1; LOAD_SOURCE = 'legacy'; window.__migratedFromV1 = true; return; }
     }
   } catch (e2) { /* 忽略 */ }
-  /* 3) 新用户：演示数据 */
+  /* 3) 新用户/本地为空：先放演示数据，不立即落盘；init() 里的 hydrateFromIDB 会优先采用 IDB 里的镜像 */
   state = normalizeState(seedData());
-  save();
+  LOAD_SOURCE = 'seed';
+}
+
+/* IndexedDB 水合：IDB 中的版本比 localStorage 新（或 LS 缺失/损坏）时采用 IDB 并同步回 LS */
+function hydrateFromIDB(){
+  return idbGet('state').then(function(rec){
+    HYDRATED = true;
+    if (rec && rec.json) {
+      var remoteRev = Number(rec.rev) || 0;
+      if (LOAD_SOURCE !== 'ls' || remoteRev > SAVE_REV) {
+        var st = null;
+        try { st = normalizeState(JSON.parse(rec.json)); } catch (e) { st = null; }
+        if (st) { state = st; SAVE_REV = remoteRev; save(); return { changed: true }; }
+      }
+      if (LOAD_SOURCE === 'ls' && remoteRev < SAVE_REV) save();
+      else if (LOAD_SOURCE !== 'ls') save();
+      return { changed: false };
+    }
+    save();  /* IDB 还没有记录：把当前状态（演示/旧版迁移/已有 LS）写入 */
+    return { changed: false };
+  }).catch(function(){ HYDRATED = true; save(); return { changed: false }; });
+}
+
+/* ---------- 自动快照（清空/覆盖导入/恢复前各存一份，保留最近 5 份，只存 IndexedDB） ---------- */
+function takeSnapshot(reason){
+  try {
+    var json = JSON.stringify(state);
+    var rec = { ts: Date.now(), reason: reason || '手动快照', size: json.length, json: json };
+    return idbAddSnap(rec).then(function(){
+      return idbAllSnaps().then(function(list){
+        list = list || [];
+        list.slice(5).forEach(function(x){ idbDelSnap(x.ts); });
+        snapInfo = list.length ? { ts: rec.ts, reason: rec.reason, size: rec.size, count: Math.min(5, list.length) } : { ts: rec.ts, reason: rec.reason, size: rec.size, count: 1 };
+        if (ui.view === 'settings') { try { render(); } catch (e) {} }   /* 设置页立即刷新自动快照横幅 */
+        return snapInfo;
+      });
+    }).catch(function(){ return null; });
+  } catch (e) { return Promise.resolve(null); }
+}
+function refreshSnapInfo(){
+  return idbAllSnaps().then(function(list){
+    list = list || [];
+    snapInfo = list.length ? { ts: list[0].ts, reason: list[0].reason, size: list[0].size, count: list.length } : null;
+    if (ui.view === 'settings') { try { render(); } catch (e) {} }
+    return snapInfo;
+  }).catch(function(){ snapInfo = null; return null; });
+}
+function restoreLastSnapshot(){
+  idbAllSnaps().then(function(list){
+    if (!list || !list.length) { toast('还没有可恢复的自动快照'); return; }
+    var snap = list[0];
+    var d = new Date(snap.ts);
+    var when = fmtDateTime(d.toISOString());
+    if (!window.confirm('恢复 ' + when + ' 的自动快照（' + (snap.reason || '快照') + '）？当前数据会先另存一份快照。')) return;
+    takeSnapshot('恢复快照前').then(function(){
+      var st = null;
+      try { st = normalizeState(JSON.parse(snap.json)); } catch (e) { st = null; }
+      if (!st) { toast('快照已损坏，无法恢复'); return; }
+      state = st;
+      activeReminders = [];
+      applyTheme();
+      save();
+      render();
+      toast('已恢复到 ' + when + ' 的自动快照');
+      return refreshSnapInfo();
+    });
+  });
 }
 
 /* ---------- 演示数据（相对“今天”生成） ---------- */
@@ -1165,7 +1312,7 @@ function seedRaw(){
 }
 function seedData(){
   var n = normalizeState(seedRaw());
-  n.settings.lastBackupAt = new Date(Date.now() - 9 * DAY_MS).toISOString();   /* 演示“超过 7 天未备份”的提示 */
+  n.settings.lastBackupAt = null;
   return n;
 }
 
@@ -1276,10 +1423,7 @@ var NAV = [
   { id: 'settings', label: '设置', icon: 'gear' }
 ];
 function backupStale(){
-  if (!state || !state.settings) return false;
-  var lb = state.settings.lastBackupAt;
-  if (!lb) return state.tasks.length + state.events.length > 0;
-  return (Date.now() - new Date(lb).getTime()) > 7 * DAY_MS;
+  return false; /* 已移除「未备份」焦虑提醒；改由自动快照承担 */
 }
 function renderSidebar(){
   var root = document.getElementById('sidebar');
@@ -1677,30 +1821,62 @@ function nlPreviewHTML(r){
   parts.push('<span class="nl-tip">按 Enter 添加</span>');
   return parts.join('');
 }
-/* 绑定“自然语言快速添加” */
+/* 绑定“自然语言快速添加”（支持用 ； / ; / 换行 一次添加多条） */
 function bindSmartAdd(form, input, preview, opts){
   opts = opts || {};
+  function splitSegs(v){ return String(v || '').split(/[；;\n]+/).map(function(x){ return x.trim(); }).filter(Boolean); }
+  /* 原文里的时间 / 时长关键词（用于「未识别到时间」提示） */
+  function hasTimeWords(txt){ return /(\d|[点时分]|明天|今天|后天|大后天|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|早上|凌晨|今晚|明早|明晚)/.test(String(txt || '')); }
   function upd(){
     if (!preview) return;
-    var r = parseNL(input.value);
-    var html = nlPreviewHTML(r);
+    var segs = splitSegs(input.value);
+    var html = '';
+    if (segs.length > 1) {
+      html = '<span class="nl-k">将添加 ' + segs.length + ' 条</span>' + segs.map(function(seg, i){
+        var r = parseNL(seg);
+        return '<span class="nl-chip">' + (i + 1) + '. ' + esc(r.title || seg) + (r.hasDate || r.hasTime ? ' · ' + esc((r.due || '') + (r.dueTime ? ' ' + r.dueTime : '')) : '') + '</span>';
+      }).join('');
+    } else {
+      var r = parseNL(input.value);
+      html = nlPreviewHTML(r);
+      if (hasTimeWords(input.value) && !r.hasDate && !r.hasTime && !r.hasEst) {
+        html += '<span class="nl-tip" style="color:var(--amber)">未识别到时间，将按普通任务添加（可试试：明天下午3点、周五上午10点、~30分钟）</span>';
+      }
+    }
     if (html) { preview.innerHTML = html; preview.classList.add('show'); }
     else { preview.classList.remove('show'); preview.innerHTML = ''; }
   }
   input.addEventListener('input', upd);
   form.addEventListener('submit', function(e){
     e.preventDefault();
-    var raw = input.value.trim();
-    if (!raw) { input.focus(); return; }
-    var r = parseNL(raw);
-    if (r.matched && !r.title) { toast('请补充任务标题，例如：明天下午3点 写周报'); input.focus(); return; }
-    var base = { title: r.title || raw, priority: r.priority != null ? r.priority : (opts.priority != null ? opts.priority : 3), tags: r.tags.slice(), estimate: r.estimate || 30 };
-    if (r.due) base.due = r.due; else if (opts.baseDue) base.due = opts.baseDue;
-    if (r.dueTime) base.dueTime = r.dueTime;
-    if (r.s && r.e) { base.s = r.s; base.e = r.e; }
-    if (opts.listId) base.listId = opts.listId;
+    var rawAll = input.value.trim();
+    if (!rawAll) { input.focus(); return; }
+    var segs = splitSegs(rawAll);
+    var added = 0, skipped = 0, lastTask = null, lastR = null, lastBase = null;
+    var freshIds = {};
+    for (var i = 0; i < segs.length; i++) {
+      var seg = segs[i];
+      var r = parseNL(seg);
+      if (r.matched && !r.title) { skipped++; continue; }
+      var base = { title: r.title || seg, priority: r.priority != null ? r.priority : (opts.priority != null ? opts.priority : 3), tags: r.tags.slice(), estimate: r.estimate || 30 };
+      if (r.due) base.due = r.due; else if (opts.baseDue) base.due = opts.baseDue;
+      if (r.dueTime) base.dueTime = r.dueTime;
+      if (r.s && r.e) { base.s = r.s; base.e = r.e; }
+      if (opts.listId) base.listId = opts.listId;
+      added++;
+      lastTask = addTask(base); lastR = r; lastBase = base;
+      freshIds[lastTask.id] = 1;
+    }
+    if (added === 0) { toast('请补充任务标题，例如：明天下午3点 写周报'); input.focus(); return; }
+    if (added > 1) {
+      /* addTask 逐个置顶（unshift）；多条速记时把这一批按输入顺序整理到列表最前，顺序与用户输入一致 */
+      var freshList = state.tasks.filter(function(x){ return freshIds[x.id]; }).reverse();
+      state.tasks = freshList.concat(state.tasks.filter(function(x){ return !freshIds[x.id]; }));
+      save();
+    }
     input.value = ''; preview.classList.remove('show'); preview.innerHTML = '';
-    opts.onAdd(addTask(base), r, base);
+    if (typeof opts.onAdd === 'function') opts.onAdd(lastTask, lastR, lastBase);
+    if (added > 1) toast('已添加 ' + added + ' 条任务' + (skipped ? '（有 ' + skipped + ' 段只有时间没有标题，已跳过）' : ''));
   });
 }
 
@@ -1740,8 +1916,11 @@ document.addEventListener('click', function(e){
     state.tasks.forEach(function(t){ if (!t.done && t.due && t.due < T2) { t.due = tm; t.dueTime = null; n++; } });
     if (n) { save(); render(); toast('已将 ' + n + ' 个逾期任务改到明天'); }
   }
+  else if (act === 'export-report-md') exportReport('md');
+  else if (act === 'export-report-csv') exportReport('csv');
   else if (act === 'reset-demo') {
     if (window.confirm('确定要重置为演示数据吗？当前的任务、日程和专注记录都会被清除。')) {
+      takeSnapshot('重置演示数据前');
       state = seedData(); save(); applyTheme();
       ui.tasks = { q: '', status: 'all', priority: 'all', tag: 'all', list: 'all', sort: 'due' };
       ui.cal.weekStart = ymd(startOfWeek(new Date()));
@@ -3409,8 +3588,6 @@ function renderStats(root){
     if (a.due !== b.due) return a.due < b.due ? -1 : 1;
     return a.priority - b.priority;
   });
-  var undoneAll = state.tasks.filter(function(t){ return !t.done; });
-
   /* ---------- KPI ---------- */
   var rateSub = rate == null ? '本周暂无到期任务' :
     ('已完成 ' + doneThisWeek.length + ' 个 / 到期 ' + denom + ' 个');
@@ -3452,18 +3629,6 @@ function renderStats(root){
         '<div class="c-label">' + WEEKDAYS[i] + '</div></div>';
     }).join('') + '</div>';
   }
-
-  /* ---------- 优先级分布（未完成任务） ---------- */
-  var priCount = { 1: 0, 2: 0, 3: 0, 4: 0, 0: 0 };
-  undoneAll.forEach(function(t){ priCount[t.priority != null ? t.priority : 0] = (priCount[t.priority != null ? t.priority : 0] || 0) + 1; });
-  var priMax = Math.max.apply(null, [1].concat([1, 2, 3, 4, 0].map(function(p){ return priCount[p]; })));
-  var priHTML = [1, 2, 3, 4, 0].map(function(p){
-    var c = priCount[p];
-    return '<div class="pbar-row">' +
-      '<div class="pbar-label"><i style="background:' + PRI[p].color + '"></i><span>' + (p === 0 ? '无优先级' : PRI[p].label + ' ' + PRI[p].name) + '</span></div>' +
-      '<div class="pbar-track"><div class="pbar-fill" style="width:' + Math.round(c / priMax * 100) + '%;background:' + (c ? PRI[p].color : 'transparent') + '"></div></div>' +
-      '<div class="pbar-num">' + c + '</div></div>';
-  }).join('');
 
   /* ---------- 洞察 ---------- */
   var insights = [];
@@ -3518,7 +3683,9 @@ function renderStats(root){
   root.innerHTML =
     '<div class="page-head">' +
       '<div><h1 class="page-title">统计复盘</h1><p class="page-sub">' + fmtDateFull(wk) + ' – ' + fmtDateFull(addDays(wk, 6)) + ' · 用数据看看这一周的时间都花在哪</p></div>' +
-      '<div class="page-actions"><button class="btn btn-ghost" data-act="go" data-view="focus">' + icon('timer', 15) + '<span>去专注</span></button></div>' +
+      '<div class="page-actions"><button class="btn btn-ghost" data-act="export-report-md">' + icon('download', 15) + '<span>导出周报 MD</span></button>' +
+        '<button class="btn btn-ghost" data-act="export-report-csv">' + icon('download', 15) + '<span>导出 CSV</span></button>' +
+        '<button class="btn btn-ghost" data-act="go" data-view="focus">' + icon('timer', 15) + '<span>去专注</span></button></div>' +
     '</div>' +
     '<div class="kpi-grid">' + kpis + '</div>' +
     '<div class="stats-grid">' +
@@ -3531,16 +3698,245 @@ function renderStats(root){
         barChart(focusByDay, '分钟', '#34c08a', '#12a150') +
       '</div>' +
       '<div class="card chart-card">' +
-        '<div class="card-head"><h3>未完成任务 · 优先级分布</h3><span class="muted">共 ' + undoneAll.length + ' 个待办</span></div>' +
-        '<div style="padding:4px 0 6px">' + priHTML + '</div>' +
-      '</div>' +
-      '<div class="card chart-card">' +
         '<div class="card-head"><h3>本周洞察</h3><span class="muted">自动生成</span></div>' +
         '<div class="insights">' + insightsHTML + '</div>' +
       '</div>' +
     '</div>' +
     reviewHTML;
 }
+
+/* ---------- 时间审计周报：数据汇总 + 导出（MD / CSV） ---------- */
+function collectReportData(){
+  var now = new Date();
+  var T = todayStr();
+  var wk = startOfWeek(now);
+  var wkStartStr = ymd(wk), wkEndStr = ymd(addDays(wk, 6));
+  var lastWkStartStr = ymd(addDays(wk, -7)), lastWkEndStr = ymd(addDays(wk, -1));
+  var doneThisWeek = state.tasks.filter(function(t){
+    if (!t.done || !t.completedAt) return false;
+    var ds = ymd(new Date(t.completedAt));
+    return ds >= wkStartStr && ds <= wkEndStr;
+  });
+  var doneLastWeek = state.tasks.filter(function(t){
+    if (!t.done || !t.completedAt) return false;
+    var ds = ymd(new Date(t.completedAt));
+    return ds >= lastWkStartStr && ds <= lastWkEndStr;
+  });
+  var doneByDay = [0, 0, 0, 0, 0, 0, 0];
+  doneThisWeek.forEach(function(t){
+    var ds = ymd(new Date(t.completedAt));
+    for (var i = 0; i < 7; i++) if (ymd(addDays(wk, i)) === ds) doneByDay[i]++;
+  });
+  var sessThisWeek = state.sessions.filter(function(s){ var ds = ymd(new Date(s.endedAt)); return ds >= wkStartStr && ds <= wkEndStr; });
+  var sessLastWeek = state.sessions.filter(function(s){ var ds = ymd(new Date(s.endedAt)); return ds >= lastWkStartStr && ds <= lastWkEndStr; });
+  var focusThis = sumSessions(sessThisWeek), focusLast = sumSessions(sessLastWeek);
+  var focusByDay = [0, 0, 0, 0, 0, 0, 0];
+  sessThisWeek.forEach(function(s){
+    var ds = ymd(new Date(s.endedAt));
+    for (var i = 0; i < 7; i++) if (ymd(addDays(wk, i)) === ds) focusByDay[i] += s.minutes;
+  });
+  /* 完成率口径同 renderStats：本周完成 ÷（本周完成 + 本周到期未完成） */
+  var dueUndone = state.tasks.filter(function(t){ return !t.done && t.due && t.due >= wkStartStr && t.due <= wkEndStr; });
+  var denom = doneThisWeek.length + dueUndone.length;
+  var rate = denom > 0 ? Math.round(doneThisWeek.length / denom * 100) : null;
+  var overdue = state.tasks.filter(function(t){ return !t.done && t.due && t.due < T; }).sort(function(a, b){
+    if (a.due !== b.due) return a.due < b.due ? -1 : 1;
+    return a.priority - b.priority;
+  });
+  var undoneAll = state.tasks.filter(function(t){ return !t.done; });
+  /* 标签分布：本周完成数 + 当前未完成数，取前 8 */
+  var tagMap = {};
+  function tagRec(tg){ if (!tagMap[tg]) tagMap[tg] = { tag: tg, done: 0, undone: 0 }; return tagMap[tg]; }
+  doneThisWeek.forEach(function(t){ (t.tags || []).forEach(function(tg){ tagRec(tg).done++; }); });
+  undoneAll.forEach(function(t){ (t.tags || []).forEach(function(tg){ tagRec(tg).undone++; }); });
+  var tagStat = Object.keys(tagMap).map(function(k){ return tagMap[k]; }).sort(function(a, b){
+    return (b.done - a.done) || (b.undone - a.undone) || (a.tag < b.tag ? -1 : (a.tag > b.tag ? 1 : 0));
+  }).slice(0, 8);
+  return {
+    now: now, today: T, wk: wk, wkStartStr: wkStartStr, wkEndStr: wkEndStr,
+    doneThisWeek: doneThisWeek, doneLastWeek: doneLastWeek, doneByDay: doneByDay,
+    focusByDay: focusByDay, focusThis: focusThis, focusLast: focusLast, sessCount: sessThisWeek.length,
+    dueUndone: dueUndone, denom: denom, rate: rate, overdue: overdue, undoneAll: undoneAll, tagStat: tagStat
+  };
+}
+function exportReport(fmt){
+  var d = collectReportData();
+  var now = d.now;
+  var stamp = ymd(now).replace(/-/g, '');
+  var baseName = 'timeflow-weekly-report-' + stamp;
+  /* 标题 / 单元格转义：| → \|，换行 → 空格 */
+  function mdText(s){ return String(s == null ? '' : s).replace(/\|/g, '\\|').replace(/\r?\n/g, ' '); }
+  if (fmt === 'csv') {
+    var rows = ['日期,星期,完成任务数,专注分钟'];
+    for (var i = 0; i < 7; i++) rows.push(ymd(addDays(d.wk, i)) + ',' + WEEKDAYS[i] + ',' + d.doneByDay[i] + ',' + d.focusByDay[i]);
+    rows.push('合计,,' + d.doneThisWeek.length + ',' + d.focusThis);
+    if (downloadFile(baseName + '.csv', '\ufeff' + rows.join('\r\n') + '\r\n', 'text/csv;charset=utf-8')) toast('已导出时间审计周报（CSV）');
+    return;
+  }
+  var delta = d.doneThisWeek.length - d.doneLastWeek.length;
+  var deltaTxt = delta > 0 ? '+' + delta : String(delta);
+  var L = [];
+  L.push('# TimeFlow 时间审计周报');
+  L.push('');
+  L.push('**周期**：' + d.wkStartStr + '（周一）– ' + d.wkEndStr + '（周日）　**生成时间**：' + ymd(now) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()));
+  L.push('');
+  L.push('## 一、本周摘要');
+  L.push('- 完成任务：' + d.doneThisWeek.length + ' 个（上周 ' + d.doneLastWeek.length + ' 个，' + deltaTxt + '）');
+  L.push('- 专注时长：' + d.focusThis + ' 分钟（' + d.sessCount + ' 段；上周 ' + d.focusLast + ' 分钟）');
+  L.push('- 计划落地率：' + (d.rate == null ? '—' : d.rate + '%') + '（本周完成 ' + d.doneThisWeek.length + ' / 到期 ' + d.denom + '）');
+  L.push('- 逾期未完成：' + d.overdue.length + ' 个');
+  L.push('');
+  L.push('## 二、每日明细');
+  L.push('| 日期 | 完成 | 专注(分钟) |');
+  L.push('| --- | --- | --- |');
+  for (var j = 0; j < 7; j++) {
+    var dd = addDays(d.wk, j);
+    L.push('| ' + WEEKDAYS[j] + ' ' + pad(dd.getMonth() + 1) + '-' + pad(dd.getDate()) + ' | ' + d.doneByDay[j] + ' | ' + d.focusByDay[j] + ' |');
+  }
+  L.push('');
+  L.push('## 三、未完成且本周到期（最多 10 条）');
+  var dueList = d.dueUndone.slice(0, 10);
+  if (dueList.length) dueList.forEach(function(t){ L.push('- [' + (PRI[t.priority] || PRI[0]).label + '] ' + mdText(t.title) + '（截止 ' + String(t.due || '').slice(5) + '）'); });
+  else L.push('无');
+  L.push('');
+  L.push('## 四、逾期任务（最多 10 条）');
+  var ovList = d.overdue.slice(0, 10);
+  if (ovList.length) ovList.forEach(function(t){
+    var days = Math.max(1, Math.round((parseYmd(d.today) - parseYmd(t.due)) / DAY_MS));
+    L.push('- [' + (PRI[t.priority] || PRI[0]).label + '] ' + mdText(t.title) + '（逾期 ' + days + ' 天）');
+  });
+  else L.push('无');
+  L.push('');
+  L.push('## 五、标签分布（前 8）');
+  if (d.tagStat.length) {
+    L.push('| 标签 | 本周完成 | 未完成 |');
+    L.push('| --- | --- | --- |');
+    d.tagStat.forEach(function(x){ L.push('| #' + mdText(x.tag) + ' | ' + x.done + ' | ' + x.undone + ' |'); });
+  } else L.push('无');
+  L.push('');
+  L.push('> 本报告由 TimeFlow 在本机生成，数据没有离开这台设备。');
+  if (downloadFile(baseName + '.md', L.join('\n') + '\n', 'text/markdown;charset=utf-8')) toast('已导出时间审计周报（Markdown）');
+}
+
+/* ---------- 命令面板（Ctrl+K）：命令 + 任务 / 日程搜索 ---------- */
+var cmdState = { open: false, idx: 0, items: [] };
+function cmdCommands(){
+  return [
+    { kind: 'cmd', label: '新建任务', desc: '操作', icon: 'plus', run: function(){ openTaskModal(null); } },
+    { kind: 'cmd', label: '新建日程', desc: '操作', icon: 'calendar', run: function(){ openEventModal(null, todayStr()); } },
+    { kind: 'cmd', label: '跳到今日', desc: '视图', icon: 'sun', run: function(){ go('today'); } },
+    { kind: 'cmd', label: '跳到任务库', desc: '视图', icon: 'list', run: function(){ go('tasks'); } },
+    { kind: 'cmd', label: '跳到日历', desc: '视图', icon: 'calendar', run: function(){ go('calendar'); } },
+    { kind: 'cmd', label: '跳到专注', desc: '视图', icon: 'timer', run: function(){ go('focus'); } },
+    { kind: 'cmd', label: '跳到统计复盘', desc: '视图', icon: 'chart', run: function(){ go('stats'); } },
+    { kind: 'cmd', label: '跳到设置', desc: '视图', icon: 'gear', run: function(){ go('settings'); } },
+    { kind: 'cmd', label: '导出 JSON 备份', desc: '导出', icon: 'download', run: function(){ exportJSON(); } },
+    { kind: 'cmd', label: '导出加密备份', desc: '导出', icon: 'shield', run: function(){ openEncExport(); } },
+    { kind: 'cmd', label: '导出时间审计周报', desc: '导出', icon: 'download', run: function(){ exportReport('md'); } }
+  ];
+}
+function cmdSearch(q){
+  q = String(q || '').trim().toLowerCase();
+  var cmds = cmdCommands();
+  if (!q) return cmds.slice(0, 8);
+  var out = [];
+  cmds.forEach(function(c){ if (out.length < 8 && c.label.toLowerCase().indexOf(q) >= 0) out.push(c); });
+  var tOut = 0;
+  state.tasks.forEach(function(t){
+    if (tOut >= 30) return;
+    var hay = ((t.title || '') + ' ' + (t.tags || []).join(' ') + ' ' + (t.note || '')).toLowerCase();
+    if (hay.indexOf(q) >= 0) {
+      out.push({ kind: 'task', label: t.title, desc: (t.done ? '已完成' : (t.due ? '任务 · ' + t.due : '任务')), icon: 'check', run: function(){ openTaskModal(t.id); } });
+      tOut++;
+    }
+  });
+  var eOut = 0;
+  state.events.forEach(function(ev){
+    if (eOut >= 30) return;
+    var hay = ((ev.title || '') + ' ' + (ev.location || '') + ' ' + (ev.note || '')).toLowerCase();
+    if (hay.indexOf(q) >= 0) {
+      out.push({ kind: 'event', label: ev.title, desc: '日程 · ' + ev.s.slice(0, 10) + (ev.allDay ? ' 全天' : ' ' + ev.s.slice(11, 16)), icon: 'calendar', run: function(){ openEventModal(ev.id); } });
+      eOut++;
+    }
+  });
+  return out;
+}
+function cmdRender(){
+  var input = document.getElementById('cmd-input'), list = document.getElementById('cmd-list');
+  if (!input || !list) return;
+  var q = input.value;
+  cmdState.items = cmdSearch(q);
+  if (cmdState.idx >= cmdState.items.length) cmdState.idx = 0;
+  if (!cmdState.items.length) {
+    list.innerHTML = '<div class="cmd-empty">没有匹配「' + esc(q.trim()) + '」的任务、日程或命令</div>';
+    return;
+  }
+  list.innerHTML = cmdState.items.map(function(it, i){
+    return '<div class="cmd-item' + (i === cmdState.idx ? ' active' : '') + '" data-cmd-idx="' + i + '">' +
+      '<span class="cmd-ic">' + icon(it.icon || 'arrow', 16) + '</span>' +
+      '<span class="cmd-t">' + esc(it.label) + '</span>' +
+      '<span class="cmd-d">' + esc(it.desc || '') + '</span></div>';
+  }).join('');
+  var act = list.querySelector('.cmd-item.active');
+  if (act && act.scrollIntoView) { try { act.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+}
+function openCmd(){
+  if (cmdState.open) return;
+  var root = document.getElementById('cmd-root');
+  if (!root) return;
+  cmdState.open = true; cmdState.idx = 0;
+  root.innerHTML = '<div class="cmd-mask" id="cmd-mask"><div class="cmd-box" role="dialog" aria-modal="true">' +
+    '<div class="cmd-input-row">' + icon('search', 18) + '<input id="cmd-input" placeholder="搜索任务、日程，或输入命令…" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></div>' +
+    '<div class="cmd-list" id="cmd-list"></div>' +
+    '<div class="cmd-foot"><span><kbd>↑↓</kbd> 选择</span><span>·</span><span><kbd>Enter</kbd> 打开</span><span>·</span><span><kbd>Ctrl+K</kbd> 开关</span></div>' +
+  '</div></div>';
+  cmdRender();
+  var input = document.getElementById('cmd-input');
+  setTimeout(function(){ if (input) { try { input.focus(); } catch (e) {} } }, 30);
+  input.addEventListener('input', function(){ cmdState.idx = 0; cmdRender(); });
+  var list = document.getElementById('cmd-list');
+  list.addEventListener('click', function(e){
+    var it = e.target && e.target.closest ? e.target.closest('[data-cmd-idx]') : null;
+    if (!it) return;
+    cmdExec(Number(it.getAttribute('data-cmd-idx')));
+  });
+  var mask = document.getElementById('cmd-mask');
+  if (mask) mask.addEventListener('mousedown', function(e){ if (e.target && e.target.id === 'cmd-mask') closeCmd(); });
+}
+function closeCmd(){
+  cmdState.open = false; cmdState.idx = 0; cmdState.items = [];
+  var root = document.getElementById('cmd-root');
+  if (root) root.innerHTML = '';
+}
+function cmdExec(i){
+  var it = cmdState.items[i];
+  if (!it) return;
+  closeCmd();
+  setTimeout(function(){ try { it.run(); } catch (e) { toast('操作失败：' + (e && e.message ? e.message : '未知错误')); } }, 0);
+}
+/* Ctrl+K 开关；面板打开后接管 ↑↓ / Enter / Esc（capture 阶段，先于其它 keydown 监听） */
+document.addEventListener('keydown', function(e){
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK')) {
+    e.preventDefault();
+    if (cmdState.open) closeCmd(); else openCmd();
+    return;
+  }
+  if (!cmdState.open) return;
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCmd(); return; }
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    if (cmdState.items.length) { cmdState.idx = (cmdState.idx + 1) % cmdState.items.length; cmdRender(); }
+    return;
+  }
+  if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (cmdState.items.length) { cmdState.idx = (cmdState.idx - 1 + cmdState.items.length) % cmdState.items.length; cmdRender(); }
+    return;
+  }
+  if (e.key === 'Enter') { e.preventDefault(); cmdExec(cmdState.idx); return; }
+}, true);
+
 
 /* ============================================================
    提醒引擎：到点提醒（任务 / 日程）、页面内提醒条、合成提示音、桌面通知
@@ -3804,11 +4200,74 @@ function relTimeFrom(iso){
   return Math.floor(diff / DAY_MS) + ' 天前';
 }
 
-/* ---------- 导出 JSON ---------- */
-function exportJSON(){
+/* ---------- 加密备份：AES-256-GCM + PBKDF2-SHA256 ---------- */
+function bufToB64(buf){ var b = new Uint8Array(buf), s = ''; for (var i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); }
+function b64ToBuf(b64){ var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+function deriveAesKey(pw, salt, iter){
+  return crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']).then(function(km){
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  });
+}
+function exportStateObject(){
   var data = JSON.parse(JSON.stringify(state));
   delete data.reminders;
   data.version = 2; data.app = 'TimeFlow'; data.exportedAt = new Date().toISOString();
+  return data;
+}
+function encryptBackup(pw){
+  if (!window.crypto || !crypto.subtle) return Promise.reject(new Error('当前环境不支持加密（需要 https / localhost / 桌面版）'));
+  var salt = crypto.getRandomValues(new Uint8Array(16));
+  var iv = crypto.getRandomValues(new Uint8Array(12));
+  var json = JSON.stringify(exportStateObject());
+  return deriveAesKey(pw, salt, 150000).then(function(key){
+    return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, new TextEncoder().encode(json));
+  }).then(function(ct){
+    return { app: 'TimeFlow', enc: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', iter: 150000, salt: bufToB64(salt), iv: bufToB64(iv), ct: bufToB64(ct), exportedAt: new Date().toISOString() };
+  });
+}
+function decryptBackup(obj, pw){
+  var iter = Math.min(Math.max(Number(obj.iter) || 150000, 10000), 2000000); /* 上限 200 万次，防恶意文件拖慢页面 */
+  return deriveAesKey(pw, b64ToBuf(obj.salt), iter).then(function(key){
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBuf(obj.iv) }, key, b64ToBuf(obj.ct));
+  }).then(function(buf){ return JSON.parse(new TextDecoder().decode(buf)); });
+}
+function openEncExport(){
+  openModal('<div class="modal" style="max-width:440px" role="dialog" aria-modal="true">' +
+    '<div class="modal-head"><h3>导出加密备份</h3><button type="button" class="icon-btn" data-act="close-modal">' + icon('x', 18) + '</button></div>' +
+    '<form id="enc-export-form" class="modal-body" autocomplete="off">' +
+      '<div style="font-size:13.5px;font-weight:600">设置备份密码（至少 6 位）</div>' +
+      '<input class="input" id="enc-pw" type="password" placeholder="密码" style="width:100%;margin-bottom:8px" autocomplete="new-password">' +
+      '<input class="input" id="enc-pw2" type="password" placeholder="再输入一次确认" style="width:100%;margin-bottom:8px" autocomplete="new-password">' +
+      '<div class="set-note" style="margin:0">加密在本机完成（AES-256-GCM，PBKDF2 150000 次）。密码不会保存，忘记密码将无法恢复这份备份。</div>' +
+    '</form>' +
+    '<div class="modal-foot"><span></span><div class="foot-right"><button type="button" class="btn btn-ghost" data-act="close-modal">取消</button>' +
+      '<button type="submit" form="enc-export-form" class="btn btn-primary" id="enc-export-go">' + icon('shield', 15) + '<span>加密并导出</span></button></div></div>' +
+  '</div>');
+  var form = document.getElementById('enc-export-form');
+  var pw = document.getElementById('enc-pw'), pw2 = document.getElementById('enc-pw2'), go = document.getElementById('enc-export-go');
+  var goHTML = go ? go.innerHTML : '';
+  setTimeout(function(){ if (pw) { try { pw.focus(); } catch (e) {} } }, 60);
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    if (go.disabled) return;
+    var p1 = pw.value, p2 = pw2.value;
+    if (p1.length < 6) { toast('密码至少 6 位'); pw.focus(); return; }
+    if (p1 !== p2) { toast('两次输入的密码不一致'); pw2.focus(); return; }
+    go.disabled = true; go.innerHTML = '<span>加密中…</span>';
+    encryptBackup(p1).then(function(pkg){
+      var ok = downloadFile('timeflow-backup-' + stampNow() + '.encrypted.json', JSON.stringify(pkg, null, 2), 'application/json');
+      if (ok) { markBackupDone(); closeModal(); toast('已导出加密备份（请牢记密码，忘记无法恢复）'); }
+      else { go.disabled = false; go.innerHTML = goHTML; }
+    }).catch(function(err){
+      if (go) { go.disabled = false; go.innerHTML = goHTML; }
+      toast('加密失败：' + (err && err.message ? err.message : '未知错误'));
+    });
+  });
+}
+
+/* ---------- 导出 JSON ---------- */
+function exportJSON(){
+  var data = exportStateObject();
   if (downloadFile('timeflow-backup-' + stampNow() + '.json', JSON.stringify(data, null, 2), 'application/json')) {
     markBackupDone();
     toast('已导出 JSON 备份（含任务、日程、专注记录与设置）');
@@ -3901,7 +4360,7 @@ function buildICS(){
 function exportICS(){
   if (downloadFile('timeflow-calendar-' + stampNow() + '.ics', buildICS(), 'text/calendar;charset=utf-8')) {
     markBackupDone();
-    toast('已导出 .ics 日历文件，可导入系统日历 / Google Calendar / Outlook');
+    toast('已导出 .ics 日历文件（可导入系统日历或其他日历应用）');
   }
 }
 
@@ -3928,24 +4387,141 @@ function onImportFile(input){
   reader.onerror = function(){ openImportError('读取文件失败，请重试。'); };
   reader.onload = function(){
     var txt = String(reader.result || '');
+    if (/^\uFEFF?\s*BEGIN:VCALENDAR/i.test(txt)) { onImportICS(txt, f.name); return; }
     var obj;
     try { obj = JSON.parse(txt); } catch (e) { openImportError('不是有效的 JSON 文件：' + (e && e.message ? e.message : '解析失败')); return; }
-    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) { openImportError('文件内容不是 TimeFlow 备份（应为 JSON 对象）。'); return; }
-    if (!Array.isArray(obj.tasks) && !Array.isArray(obj.events)) { openImportError('文件里既没有任务列表（tasks）也没有日程列表（events），无法识别为 TimeFlow 备份。'); return; }
-    var norm = normalizeState(obj);
-    if (!norm) { openImportError('备份内容校验失败：数据结构无法识别。'); return; }
-    var rawT = Array.isArray(obj.tasks) ? obj.tasks.length : 0;
-    var rawE = Array.isArray(obj.events) ? obj.events.length : 0;
-    var rawS = Array.isArray(obj.sessions) ? obj.sessions.length : 0;
-    var skipped = (rawT - Math.min(rawT, norm.tasks.length)) + (rawE - Math.min(rawE, norm.events.length));
-    if (rawT + rawE === 0) { openImportError('备份里没有任何任务或日程，无需导入。'); return; }
-    modalCtx = {
-      type: 'import', data: norm,
-      meta: { name: f.name, rawT: rawT, rawE: rawE, rawS: rawS, t: norm.tasks.length, e: norm.events.length, s: norm.sessions.length, skipped: Math.max(0, skipped), ver: obj.version || 1, exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : null }
-    };
-    openImportModal(modalCtx.meta);
+    processImportObject(obj, f.name);
   };
   reader.readAsText(f, 'utf-8');
+}
+/* 校验已解析的备份对象（JSON 备份 / 加密备份解密结果 / .ics 解析结果）；加密文件走密码弹窗 */
+function processImportObject(obj, fname){
+  if (obj && obj.enc === 'AES-256-GCM' && typeof obj.ct === 'string') { openEncImport(obj, fname); return; }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) { openImportError('文件内容不是 TimeFlow 备份（应为 JSON 对象）。'); return; }
+  if (!Array.isArray(obj.tasks) && !Array.isArray(obj.events)) { openImportError('文件里既没有任务列表（tasks）也没有日程列表（events），无法识别为 TimeFlow 备份。'); return; }
+  var norm = normalizeState(obj);
+  if (!norm) { openImportError('备份内容校验失败：数据结构无法识别。'); return; }
+  var rawT = Array.isArray(obj.tasks) ? obj.tasks.length : 0;
+  var rawE = Array.isArray(obj.events) ? obj.events.length : 0;
+  var rawS = Array.isArray(obj.sessions) ? obj.sessions.length : 0;
+  var skipped = (rawT - Math.min(rawT, norm.tasks.length)) + (rawE - Math.min(rawE, norm.events.length));
+  if (rawT + rawE === 0) { openImportError('备份里没有任何任务或日程，无需导入。'); return; }
+  modalCtx = {
+    type: 'import', data: norm,
+    meta: { name: fname, rawT: rawT, rawE: rawE, rawS: rawS, t: norm.tasks.length, e: norm.events.length, s: norm.sessions.length, skipped: Math.max(0, skipped), ver: obj.version || 1, exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : null }
+  };
+  openImportModal(modalCtx.meta);
+}
+/* ---------- 加密备份导入：密码弹窗 → 解密 → 走原来的合并 / 覆盖流程 ---------- */
+function openEncImport(pkg, fname){
+  openModal('<div class="modal" style="max-width:440px" role="dialog" aria-modal="true">' +
+    '<div class="modal-head"><h3>解密加密备份</h3><button type="button" class="icon-btn" data-act="close-modal">' + icon('x', 18) + '</button></div>' +
+    '<form id="enc-import-form" class="modal-body" autocomplete="off">' +
+      '<div style="font-size:13.5px;line-height:1.6">文件 <b>' + esc(fname) + '</b> 已加密，请输入导出时设置的密码</div>' +
+      '<input class="input" id="enc-imp-pw" type="password" placeholder="密码" style="width:100%;margin-bottom:8px" autocomplete="off">' +
+      '<div class="set-note" style="margin:0">解密在本机完成（AES-256-GCM + PBKDF2-SHA256）。密码只用于这一次解密，不会被保存。</div>' +
+    '</form>' +
+    '<div class="modal-foot"><span></span><div class="foot-right"><button type="button" class="btn btn-ghost" data-act="close-modal">取消</button>' +
+      '<button type="submit" form="enc-import-form" class="btn btn-primary" id="enc-import-go">' + icon('shield', 15) + '<span>解密并继续</span></button></div></div>' +
+  '</div>');
+  var form = document.getElementById('enc-import-form');
+  var pw = document.getElementById('enc-imp-pw'), go = document.getElementById('enc-import-go');
+  var goHTML = go ? go.innerHTML : '';
+  setTimeout(function(){ if (pw) { try { pw.focus(); } catch (e) {} } }, 60);
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    if (go.disabled) return;
+    var p = pw.value;
+    if (!p) { toast('请输入密码'); pw.focus(); return; }
+    go.disabled = true; go.innerHTML = '<span>解密中…</span>';
+    decryptBackup(pkg, p).then(function(obj){
+      closeModal();
+      processImportObject(obj, fname);
+    }).catch(function(err){
+      if (go) { go.disabled = false; go.innerHTML = goHTML; }
+      toast('密码错误或文件已损坏');
+      pw.classList.add('shake'); pw.focus();
+      setTimeout(function(){ pw.classList.remove('shake'); }, 420);
+    });
+  });
+}
+/* ---------- .ics 日历导入：VCALENDAR（VEVENT → 日程，VTODO → 待办） ---------- */
+function icsUnesc(s){
+  return String(s == null ? '' : s).replace(/\\[nN]/g, '\n').replace(/\\,/g, ',').replace(/\\;/g, ';').replace(/\\\\/g, '\\');
+}
+function icsParseDT(v){
+  v = String(v == null ? '' : v).trim();
+  var m = v.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (m) return { date: m[1] + '-' + m[2] + '-' + m[3], time: null };
+  m = v.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})?(Z)?$/);
+  if (m) {
+    if (m[7]) {
+      /* 带 Z：UTC 时间 → 转成本地日期时间 */
+      var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)));
+      return { date: ymd(d), time: pad(d.getHours()) + ':' + pad(d.getMinutes()) };
+    }
+    return { date: m[1] + '-' + m[2] + '-' + m[3], time: m[4] + ':' + m[5] };
+  }
+  return null;
+}
+function parseICSFile(txt, fname){
+  var s = String(txt || '').replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').replace(/\r\n|\r/g, '\n');
+  var lines = s.split('\n');
+  var events = [], tasks = [], skipped = 0;
+  var cur = null, kind = null;
+  function icsId(k, u){
+    u = String(u || '').trim().replace(/[^A-Za-z0-9_.@-]/g, '_').slice(0, 80);
+    return u ? ('ics-' + (k === 'VTODO' ? 't-' : 'e-') + u) : uid();
+  }
+  function finish(){
+    if (!cur) return;
+    if (kind === 'VEVENT') {
+      var title = icsUnesc(cur.SUMMARY || '').trim();
+      var ds = icsParseDT(cur.DTSTART || '');
+      if (!title || !ds || !ds.date) { skipped++; return; }
+      var allDay = !ds.time;
+      var sStr = ds.date + 'T' + (ds.time || '00:00');
+      var eStr;
+      if (allDay) {
+        eStr = ds.date + 'T23:59';
+      } else {
+        var de = cur.DTEND ? icsParseDT(cur.DTEND) : null;
+        if (de && de.date) eStr = de.date + 'T' + (de.time || '23:59');
+        else {
+          var dt0 = parseDT(sStr);
+          var dt1 = new Date(dt0.getTime() + 60 * 60000);
+          eStr = ymd(dt1) + 'T' + pad(dt1.getHours()) + ':' + pad(dt1.getMinutes());
+        }
+      }
+      events.push({ id: icsId(kind, cur.UID), title: title, category: 'other', allDay: allDay, s: sStr, e: eStr, location: icsUnesc(cur.LOCATION || ''), note: icsUnesc(cur.DESCRIPTION || '') });
+    } else if (kind === 'VTODO') {
+      var ttitle = icsUnesc(cur.SUMMARY || '').trim();
+      if (!ttitle) { skipped++; return; }
+      var dd = cur.DUE ? icsParseDT(cur.DUE) : null;
+      tasks.push({ id: icsId(kind, cur.UID), title: ttitle, note: icsUnesc(cur.DESCRIPTION || ''), due: dd && dd.date ? dd.date : null, dueTime: dd && dd.date && dd.time ? dd.time : null, done: String(cur.STATUS || '').toUpperCase() === 'COMPLETED', createdAt: new Date().toISOString() });
+    }
+  }
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (!line) continue;
+    var up = line.toUpperCase();
+    if (up === 'BEGIN:VEVENT') { cur = {}; kind = 'VEVENT'; continue; }
+    if (up === 'BEGIN:VTODO') { cur = {}; kind = 'VTODO'; continue; }
+    if (up === 'END:VEVENT' || up === 'END:VTODO') { finish(); cur = null; kind = null; continue; }
+    if (!cur) continue;
+    var ci = line.indexOf(':');
+    if (ci < 0) continue;
+    var prop = line.slice(0, ci).split(';')[0].trim().toUpperCase();
+    if (prop === 'BEGIN' || prop === 'END') continue;   /* VALARM 等嵌套块忽略 */
+    if (!Object.prototype.hasOwnProperty.call(cur, prop)) cur[prop] = line.slice(ci + 1);
+  }
+  return { tasks: tasks, events: events, skipped: skipped };
+}
+function onImportICS(txt, fname){
+  var r = parseICSFile(txt, fname);
+  if (r.events.length + r.tasks.length === 0) { openImportError('这个 .ics 文件里没有可导入的日程或待办（仅支持 VEVENT / VTODO）。'); return; }
+  var obj = { version: 2, app: 'TimeFlow', exportedAt: null, tasks: r.tasks, events: r.events, sessions: [], lists: [], settings: null };
+  processImportObject(obj, fname);
 }
 function openImportModal(m){
   var verNote = m.ver === 1 ? '<div class="set-note" style="margin:0">检测到 V1 旧版备份，导入时会自动升级为 V2 格式（补充重复、提醒、分类等字段）。</div>' : '';
@@ -3953,7 +4529,7 @@ function openImportModal(m){
   openModal('<div class="modal" style="max-width:470px" role="dialog" aria-modal="true">' +
     '<div class="modal-head"><h3>导入备份</h3><button type="button" class="icon-btn" data-act="close-modal">' + icon('x', 18) + '</button></div>' +
     '<div class="modal-body" style="padding-bottom:6px">' +
-      '<div style="font-size:13.5px;line-height:1.6">文件 <b>' + esc(m.name) + '</b> 校验通过：任务 <b>' + m.t + '</b> 个、日程 <b>' + m.e + '</b> 个、专注记录 <b>' + m.s + '</b> 条' + (m.exportedAt ? '（导出于 ' + esc(fmtDateTime(m.exportedAt)) + '）' : '') + '。</div>' + verNote + skipNote +
+      '<div style="font-size:13.5px;line-height:1.6">文件 <b>' + esc(m.name) + '</b> 校验通过：任务 <b>' + m.t + '</b> 个、日程 <b>' + m.e + '</b> 个、专注记录 <b>' + m.s + '</b> 条（合计 <b>' + (m.t + m.e + m.s) + '</b> 条）' + (m.exportedAt ? '（导出于 ' + esc(fmtDateTime(m.exportedAt)) + '）' : '') + '。</div>' + verNote + skipNote +
       '<div class="choice-list">' +
         '<button type="button" class="choice-btn" data-act="import-merge" id="import-merge">' +
           '<span class="choice-ic">' + icon('upload', 19) + '</span>' +
@@ -3972,6 +4548,7 @@ function doImport(mode){
   if (!modalCtx || modalCtx.type !== 'import') return;
   var inc = modalCtx.data;
   if (mode === 'overwrite') {
+    takeSnapshot('覆盖导入前');
     var lb = state.settings && state.settings.lastBackupAt;
     state = inc;
     state.reminders = { fired: {}, snoozes: {} };
@@ -4003,6 +4580,7 @@ function doImport(mode){
 /* ---------- 清空所有数据 ---------- */
 function clearAllData(){
   if (!window.confirm('确定要清空所有数据吗？任务、日程、专注记录都会被删除（设置保留），且无法撤销。建议先导出备份。')) return;
+  takeSnapshot('清空所有数据前');
   var st = state.settings;
   state = normalizeState({ version: 2, lists: BASE_LISTS, tasks: [], events: [], sessions: [], settings: st });
   state.settings.lastBackupAt = st.lastBackupAt || null;
@@ -4013,21 +4591,51 @@ function clearAllData(){
   toast('已清空所有数据');
 }
 
+/* ---------- 桌面版：设置页信息（数据目录 / 版本 / SHA-256 指纹 / 最近快照） ---------- */
+function deskHashHex(str){
+  if (!window.crypto || !crypto.subtle) return Promise.resolve('');
+  return crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)).then(function(buf){
+    var b = new Uint8Array(buf), s = '';
+    for (var i = 0; i < b.length; i++) s += ('0' + b[i].toString(16)).slice(-2);
+    return s;
+  }).catch(function(){ return ''; });
+}
+function deskRefreshInfo(){
+  var D = window.timeflowDesktop;
+  var el = document.getElementById('desk-info');
+  if (!D || !D.isDesktop || !el) return;
+  var json = JSON.stringify(state);
+  Promise.all([D.getInfo(), deskHashHex(json)]).then(function(arr){
+    var info = arr[0] || {}, hash = arr[1] || '';
+    var sn = window.__tfLastDesktopSnap;
+    el.innerHTML = '数据目录：<code>' + esc(info.snapDir || '') + '</code> · 版本 ' + esc(info.version || '') + ' · 当前数据 SHA-256：<code title="' + esc(hash) + '">' + esc(hash.slice(0, 16)) + '…</code>' +
+      (sn && sn.file ? ' · 最近快照：' + esc(sn.file) : '');
+  }).catch(function(){});
+}
+function deskSnapshotNow(){
+  var D = window.timeflowDesktop;
+  if (!D || !D.isDesktop) return;
+  D.saveSnapshot(JSON.stringify(state)).then(function(res){
+    if (res && res.ok) {
+      window.__tfLastDesktopSnap = res;
+      toast('已落盘快照：' + res.file + '（' + res.bytes + ' 字节）');
+      deskRefreshInfo();
+    } else toast('快照失败：' + (res && res.error || '未知错误'));
+  });
+}
+
 /* ---------- 设置页渲染 ---------- */
 function renderSettings(root){
   var st = state.settings;
   var perm = notifPermission();
   var eff = resolveTheme();
 
-  /* 上次备份状态 */
-  var lb = st.lastBackupAt;
+  /* 自动快照状态（替代原来的「超 7 天未备份」催备份横幅） */
   var bannerHTML;
-  if (!lb) {
-    bannerHTML = '<div class="backup-banner warn">' + icon('alert', 16) + '<span>你还没有备份过数据。数据只保存在当前浏览器里，建议立即导出一份 JSON 备份。</span></div>';
+  if (snapInfo) {
+    bannerHTML = '<div class="backup-banner ok">' + icon('shield', 16) + '<span>自动快照：<b>' + fmtDateTime(new Date(snapInfo.ts).toISOString()) + '</b>（' + esc(snapInfo.reason || '快照') + '）· 共 ' + snapInfo.count + ' 份 · 清空/覆盖导入前会自动保存</span><button type="button" class="btn btn-ghost" data-set="restore-snap" style="margin-left:auto">恢复最近快照</button></div>';
   } else {
-    var days = Math.floor((Date.now() - new Date(lb).getTime()) / DAY_MS);
-    if (days >= 7) bannerHTML = '<div class="backup-banner warn">' + icon('alert', 16) + '<span>上次备份是 <b>' + days + ' 天前</b>（' + fmtDateTime(lb) + '），已超过 7 天，建议现在导出一次备份。</span></div>';
-    else bannerHTML = '<div class="backup-banner ok">' + icon('check', 16) + '<span>上次备份：' + fmtDateTime(lb) + '（' + relTimeFrom(lb) + '）</span></div>';
+    bannerHTML = '<div class="backup-banner ok">' + icon('shield', 16) + '<span>暂无自动快照：清空数据、覆盖导入前会自动在本机保存一份（最多保留 5 份）</span></div>';
   }
 
   /* 桌面通知状态 */
@@ -4042,6 +4650,17 @@ function renderSettings(root){
   var kb = Math.max(1, Math.round(bytes / 1024));
 
   var themes = [['light', '浅色', 'sun'], ['dark', '深色', 'moon'], ['system', '跟随系统', 'monitor']];
+
+  var desktopHTML = '';
+  if (window.timeflowDesktop && window.timeflowDesktop.isDesktop) {
+    desktopHTML = '<div class="card set-card">' +
+      '<div class="card-head"><h3>' + icon('monitor', 16) + '<span>桌面版数据</span></h3><span class="muted">本地落盘 · 不联网</span></div>' +
+      '<div class="set-row"><div class="set-info"><div class="set-label">自动落盘快照</div><div class="set-desc">每次保存后 4 秒内自动把状态写入本机数据目录（保留最近 20 份）；关闭窗口后程序仍在托盘运行，提醒照常触发</div></div>' +
+        '<div class="set-ctrl"><button type="button" class="btn btn-ghost" data-set="desk-snap-now">' + icon('download', 15) + '<span>立即落盘快照</span></button>' +
+        '<button type="button" class="btn btn-ghost" data-set="desk-open-dir">' + icon('inbox', 15) + '<span>打开数据文件夹</span></button></div></div>' +
+      '<div class="set-note" id="desk-info">正在读取数据目录…</div>' +
+    '</div>';
+  }
 
   root.innerHTML =
     '<div class="page-head">' +
@@ -4090,11 +4709,13 @@ function renderSettings(root){
         bannerHTML +
         '<div class="set-row"><div class="set-info"><div class="set-label">导出 JSON 备份</div><div class="set-desc">包含全部任务、日程、专注记录与设置，可用于换设备迁移或恢复</div></div>' +
           '<div class="set-ctrl"><button type="button" class="btn btn-primary" data-set="export-json">' + icon('download', 15) + '<span>导出 JSON</span></button></div></div>' +
-        '<div class="set-row"><div class="set-info"><div class="set-label">导出 .ics 日历</div><div class="set-desc">导出日程与未完成任务到 iCalendar 文件，可导入系统日历、Google Calendar、Outlook 等</div></div>' +
+        '<div class="set-row"><div class="set-info"><div class="set-label">导出加密备份（密码保护）</div><div class="set-desc">用密码加密导出（AES-256-GCM + PBKDF2 15 万次），适合放到网盘/聊天记录里传输；密码不会保存，忘记无法恢复</div></div>' +
+          '<div class="set-ctrl"><button type="button" class="btn btn-ghost" data-set="export-enc">' + icon('shield', 15) + '<span>导出加密备份</span></button></div></div>' +
+        '<div class="set-row"><div class="set-info"><div class="set-label">导出 .ics 日历</div><div class="set-desc">导出为 .ics 日历文件，可导入系统日历或其他日历应用（纯本地文件，不连接任何服务）</div></div>' +
           '<div class="set-ctrl"><button type="button" class="btn btn-ghost" data-set="export-ics">' + icon('calendar', 15) + '<span>导出 .ics</span></button></div></div>' +
-        '<div class="set-row"><div class="set-info"><div class="set-label">导入备份</div><div class="set-desc">选择之前导出的 JSON 文件；会先校验格式，再让你选择「合并」或「覆盖」</div></div>' +
+        '<div class="set-row"><div class="set-info"><div class="set-label">导入备份</div><div class="set-desc">选择 TimeFlow 导出的 JSON 备份（或加密备份），或 .ics 日历文件；会先校验格式，再让你选择「合并」或「覆盖」</div></div>' +
           '<div class="set-ctrl"><button type="button" class="btn btn-ghost" data-set="import-pick">' + icon('upload', 15) + '<span>选择文件…</span></button>' +
-          '<input type="file" id="import-file" accept=".json,application/json" style="display:none"></div></div>' +
+          '<input type="file" id="import-file" accept=".json,.ics,application/json,text/calendar" style="display:none"></div></div>' +
         '<div class="data-nums">' +
           '<div><b>' + state.tasks.length + '</b>任务</div>' +
           '<div><b>' + state.events.length + '</b>日程</div>' +
@@ -4110,9 +4731,9 @@ function renderSettings(root){
           '<div class="set-ctrl"><button type="button" class="btn btn-ghost" data-set="reset-demo">' + icon('rotate', 15) + '<span>重置演示数据</span></button></div></div>' +
         '<div class="set-row"><div class="set-info"><div class="set-label">清空所有数据</div><div class="set-desc">删除全部任务、日程与专注记录，保留当前设置（不可撤销，建议先导出备份）</div></div>' +
           '<div class="set-ctrl"><button type="button" class="btn btn-danger" data-set="clear-all">' + icon('trash', 15) + '<span>清空所有数据</span></button></div></div>' +
-        '<div class="set-note">全部数据只保存在当前浏览器的 localStorage（键名 timeflow_v2）中，不会上传到任何服务器。清除浏览器站点数据、使用无痕窗口或更换设备前，请先导出备份。</div>' +
+        '<div class="set-note">全部数据保存在本机浏览器：IndexedDB 为主存储、localStorage（键名 timeflow_v2）为兼容镜像，均不会上传到任何服务器。清除浏览器站点数据、使用无痕窗口或更换设备前，请先导出备份。</div>' +
       '</div>' +
-
+      desktopHTML +
     '</div>';
 
   /* ---------- 事件绑定 ---------- */
@@ -4173,6 +4794,7 @@ function renderSettings(root){
       var act = btn.getAttribute('data-set');
       if (act === 'export-json') exportJSON();
       else if (act === 'export-ics') exportICS();
+      else if (act === 'export-enc') openEncExport();
       else if (act === 'import-pick') pickImportFile();
       else if (act === 'notif') {
         if (perm === 'granted') { state.settings.notif = !state.settings.notif; save(); render(); toast(state.settings.notif ? '桌面通知已开启' : '桌面通知已关闭'); }
@@ -4180,6 +4802,7 @@ function renderSettings(root){
       }
       else if (act === 'reset-demo') {
         if (window.confirm('确定要重置为演示数据吗？当前的任务、日程和专注记录都会被清除（设置也会恢复默认）。')) {
+          takeSnapshot('重置演示数据前');
           state = seedData(); activeReminders = []; save(); applyTheme();
           ui.tasks = { q: '', status: 'all', priority: 'all', tag: 'all', list: 'all', sort: 'due' };
           ui.cal.weekStart = ymd(startOfWeek(new Date())); ui.cal.month = todayStr().slice(0, 7);
@@ -4187,9 +4810,14 @@ function renderSettings(root){
           setTimeout(checkReminders, 120);
         }
       }
+      else if (act === 'restore-snap') restoreLastSnapshot();
+      else if (act === 'desk-snap-now') deskSnapshotNow();
+      else if (act === 'desk-open-dir') { if (window.timeflowDesktop) window.timeflowDesktop.openDataDir(); }
       else if (act === 'clear-all') clearAllData();
     });
   });
+
+  deskRefreshInfo();
 }
 
 /* ============================================================
@@ -4227,6 +4855,15 @@ function init(){
   ensureCal();
   applyTheme();
   render();
+  /* IndexedDB 水合（异步）：镜像里有更新版本 / localStorage 缺失时替换并重绘 */
+  hydrateFromIDB().then(function(res){
+    if (res && res.changed) {
+      try { applyTheme(); } catch (e) {}
+      render();
+      toast('已从 IndexedDB 恢复最新数据');
+    }
+    return refreshSnapInfo();
+  });
   if (window.__migratedFromV1) {
     setTimeout(function(){ toast('已从旧版（V1）自动迁移数据到 TimeFlow V2，旧数据仍保留在浏览器里'); }, 500);
   }
@@ -4266,12 +4903,38 @@ function init(){
 
 /* 调试/自动化测试钩子（只读访问内部状态；不影响正常使用） */
 window.__tf = {
-  get state(){ return state; }, get ui(){ return ui; },
+  get state(){ return state; }, get ui(){ return ui; }, get snapInfo(){ return snapInfo; },
   getTask: getTask, getEvent: getEvent, toggleTask: toggleTask, addTask: addTask, save: save, render: render,
   openTaskModal: openTaskModal, openEventModal: openEventModal, deleteEvent: deleteEvent,
   normalizeEvent: normalizeEvent, checkReminders: checkReminders, parseNL: parseNL,
-  todayStr: todayStr, ymd: ymd, pad: pad, dtStrFrom: dtStrFrom, addDays: addDays, parseYmd: parseYmd, startOfWeek: startOfWeek, parseDT: parseDT, minOfDay: minOfDay, dtStrFrom: dtStrFrom
+  todayStr: todayStr, ymd: ymd, pad: pad, dtStrFrom: dtStrFrom, addDays: addDays, parseYmd: parseYmd, startOfWeek: startOfWeek, parseDT: parseDT, minOfDay: minOfDay, dtStrFrom: dtStrFrom,
+  takeSnapshot: takeSnapshot, restoreLastSnapshot: restoreLastSnapshot, refreshSnapInfo: refreshSnapInfo, clearAllData: clearAllData, hydrateFromIDB: hydrateFromIDB,
+  encryptBackup: encryptBackup, decryptBackup: decryptBackup, exportStateObject: exportStateObject, exportReport: exportReport, collectReportData: collectReportData,
+  parseICSFile: parseICSFile, onImportICS: onImportICS, processImportObject: processImportObject, openEncExport: openEncExport, openEncImport: openEncImport,
+  openCmd: openCmd, closeCmd: closeCmd, cmdSearch: cmdSearch
 };
+
+/* ---------- 桌面版桥：保存后自动落盘快照 + 立即快照 ---------- */
+(function(){
+  var D = window.timeflowDesktop;
+  if (!D || !D.isDesktop) return;
+  var timer = null;
+  window.__tfAfterSave = function(json){
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(function(){
+      timer = null;
+      try { D.saveSnapshot(json).then(function(res){ if (res && res.ok) window.__tfLastDesktopSnap = res; }).catch(function(){}); } catch (e) {}
+    }, 4000);
+  };
+  try {
+    D.onRequestSnapshot(function(){
+      D.saveSnapshot(JSON.stringify(state)).then(function(res){
+        if (res && res.ok) { window.__tfLastDesktopSnap = res; toast('已落盘快照：' + res.file); deskRefreshInfo(); }
+        else toast('快照失败：' + (res && res.error || '未知错误'));
+      });
+    });
+  } catch (e) {}
+})();
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
 else init();

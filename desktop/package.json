@@ -1,7 +1,7 @@
 {
   "name": "timeflow-desktop",
   "productName": "TimeFlow",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "TimeFlow · 个人时间管理（日程 + 工作任务 + 专注 + 统计）",
   "main": "main.js",
   "author": "TimeFlow",
@@ -25,9 +25,16 @@
     },
     "files": [
       "main.js",
+      "preload.js",
       "app/**/*",
       "build/icon.ico",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
     ],
     "win": {
       "icon": "build/icon.ico",
